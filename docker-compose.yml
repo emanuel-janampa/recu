@@ -1,0 +1,141 @@
+services:
+  mysql:
+    image: mysql:8
+    container_name: mysql-hotel
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: always
+    healthcheck:
+      test:
+        ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hotel-network
+
+  eureka:
+    build: ./infraestructura/ms-lib-eureka
+    container_name: eureka
+    ports:
+      - "8761:8761"
+    restart: always
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - hotel-network
+
+  config:
+    build: ./infraestructura/ms-lib-config
+    container_name: config
+    ports:
+      - "8888:8888"
+    restart: always
+    depends_on:
+      eureka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8888/actuator/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - hotel-network
+
+  gateway:
+    build: ./infraestructura/ms-lib-gateway
+    container_name: gateway
+    ports:
+      - "8080:8080"
+    restart: always
+    depends_on:
+      eureka:
+        condition: service_healthy
+      config:
+        condition: service_healthy
+    networks:
+      - hotel-network
+
+  ms-hotel:
+    build: ./microservicios/ms-hotel
+    container_name: ms-hotel
+    ports:
+      - "8081:8081"
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+      config:
+        condition: service_healthy
+    networks:
+      - hotel-network
+
+  ms-categoria:
+    build: ./microservicios/ms-categoria
+    container_name: ms-categoria
+    ports:
+      - "8082:8082"
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+      config:
+        condition: service_healthy
+    networks:
+      - hotel-network
+
+  ms-habitacion:
+    build: ./microservicios/ms-habitacion
+    container_name: ms-habitacion
+    ports:
+      - "8083:8083"
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+      config:
+        condition: service_healthy
+    networks:
+      - hotel-network
+
+  ms-auth:
+    build: ./microservicios/ms-auth
+    container_name: ms-auth
+    ports:
+      - "8084:8084"
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+      config:
+        condition: service_healthy
+    environment:
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka:8761/eureka/
+      - SPRING_CONFIG_IMPORT=optional:configserver:http://config:8888
+      - SPRING_CLOUD_CONFIG_FAIL_FAST=false
+      - SPRING_DATASOURCE_URL=jdbc:mysql://mysql:3306/db_auth?createDatabaseIfNotExist=true&useSSL=false
+    networks:
+      - hotel-network
+
+networks:
+  hotel-network:
+    driver: bridge
+
+volumes:
+  mysql_data:
